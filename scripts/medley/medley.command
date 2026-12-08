@@ -461,9 +461,10 @@ then
   sed '1!x;H;1h;$!d;g' < "${config_file}" >"${rev_config_file}"
   while read -r arg1 arg2
   do
+    export arg2
     if [ -n "${arg2}" ]
     then
-      arg2="$(echo "${arg2}" | sed s/\"//g)"
+      arg2="$(echo "${arg2}" | envsubst | sed s/\"//g)"
       set -- "${arg2}" "$@"
     fi
     if [ -n "${arg1}" ]

@@ -1,15 +1,12 @@
 (DEFINE-FILE-INFO :PACKAGE "INTERLISP" :READTABLE "INTERLISP" :BASE 10 :FORMAT :UTF-8)
 
-(FILECREATED "20-Oct-2026 16:21:32" {MEDLEY}<sources>FONT.;956 284015 
+(FILECREATED " 2-Dec-2026 00:11:45" {MEDLEY}<sources>FONT.;974 286881 
 
       :EDIT-BY rmk
 
-      :CHANGES-TO (FNS \ROTATECSINFO \ROTATECSINFO.BITMAP \ROTATECSINFO.OFFSETS 
-                       \ROTATECSINFO.IMAGEWIDTHS FONTCREATE FONTFACE.STARS MAKEFONTFACE \MAKESLUGCHAR
-                       )
-                  (RECORDS FONTFACE)
+      :CHANGES-TO (FNS \FONT.CHECKARGS)
 
-      :PREVIOUS-DATE "19-Oct-2026 12:47:08" {MEDLEY}<sources>FONT.;950)
+      :PREVIOUS-DATE " 1-Dec-2026 23:44:14" {MEDLEY}<sources>FONT.;973)
 
 
 (PRETTYCOMPRINT FONTCOMS)
@@ -63,7 +60,8 @@
               (INITVARS \UNITWIDTHSVECTOR)
               (FNS \UNITWIDTHSVECTOR)
               (DECLARE%: DONTEVAL@LOAD DOCOPY (P (\UNITWIDTHSVECTOR]
-        (DECLARE%: DONTCOPY (EXPORT (RECORDS FONTCLASS FONTDESCRIPTOR FONTFACE CHARSETINFO FONTSPEC)
+        (DECLARE%: DONTCOPY (EXPORT (RECORDS FONTCLASS FONTDESCRIPTOR FONTFACE CHARSETINFO FONTSPEC 
+                                           FONTCLASSSPEC)
                                    (MACROS FONTASCENT FONTDESCENT FONTHEIGHT \FGETOFFSET \FSETOFFSET
                                           \FGETWIDTH \FSETWIDTH \FGETCHARWIDTH \FSETCHARWIDTH 
                                           \FGETIMAGEWIDTH \FSETIMAGEWIDTH MAXCHARSET)
@@ -302,47 +300,65 @@
         (FONTCREATE DEFAULTFONT NIL NIL NIL DEVICE NOERRORFLG))])
 
 (FONTCLASS
-  [LAMBDA (NAME FONTLIST CREATEFORDEVICES)                   (* jds " 9-Sep-86 18:49")
+  [LAMBDA (NAME FONTLIST CREATEFORDEVICES)                   (* ; "Edited  1-Dec-2026 23:43 by rmk")
+                                                             (* ; "Edited 30-Nov-2026 19:32 by rmk")
+                                                             (* jds " 9-Sep-86 18:49")
 
     (* ;; "This builds D style font classes, which are datatypes containing entries for the various known devices.")
 
     (* ;; "Don't actually set up the for devices not inside CREATEFORDEVICES on the theory that any given user presumably doesn't want all the fonts for all the devices.  We wait until he actually asks for the font or the fontmaparray, at which point we note that the fields don't contain FD's, so we then apply FONTCREATE.  The actual coercion and caching is done inside \COERCEFONTDESC.  However, so as to prevent display crashes, if a display component is specified, we always do the fontcreate before we stick it in.")
 
-    (PROG (F FC FL)
-          (SETQ FL FONTLIST)
-          [SETQ FC (create FONTCLASS
-                          FONTCLASSNAME ← NAME
-                          PRETTYFONT# ← (OR (FIXP (pop FL))
-                                            1)
-                          DISPLAYFD ← (AND (SETQ F (pop FL))
-                                           (FONTCREATE F NIL NIL NIL 'DISPLAY))
-                          PRESSFD ← (pop FL)
-                          INTERPRESSFD ← (pop FL)
-                          OTHERFDS ← (for FSPEC in FL collect (OR (AND (LISTP FSPEC)
-                                                                       (ATOM (CAR FSPEC))
-                                                                       (CAR FSPEC))
-                                                                  (ERROR 
-                                                                   "illegal font class specification"
-                                                                         (LIST NAME FONTLIST))) 
-                                                             (* ; 
-                                       "Copy the alist entry so it can be smashed in \COERCEFONTDESC")
-                                                            (CONS (CAR FSPEC)
-                                                                  (CAR (LISTP (CDR FSPEC]
-          (for D inside CREATEFORDEVICES do (FONTCREATE FC NIL NIL NIL D))
-          (RETURN FC])
+    (LET (F CLASS FCSPEC)
+         [SETQ FCSPEC (if (EQ 'CLASS (CAR (LISTP NAME)))
+                          then                               (* ; 
+                                                             "FONTUNPARSE might have packed CLASS on")
+                               (CDR NAME)
+                        elseif (AND (type? FONTCLASSSPEC NAME)
+                                    (NULL FONTLIST))
+                          then NAME
+                        elseif (AND NAME (LITATOM NAME)
+                                    (LISTP FONTLIST))
+                          then (create FONTCLASSSPEC
+                                      FCSNAME ← NAME
+                                      FCSFONTS ← FONTLIST)
+                        else (ERROR "Not a valid FONTCLASS" (LIST NAME FONTLIST]
+         [SETQ CLASS (create FONTCLASS
+                            FONTCLASSNAME ← (fetch (FONTCLASSSPEC FCSNAME) of FCSPEC)
+                            PRETTYFONT# ← (OR (FIXP (fetch (FONTCLASSSPEC FCSNUMBER) of FCSPEC))
+                                              1)
+                            DISPLAYFD ← (AND (SETQ F (fetch (FONTCLASSSPEC FCSDISPLAY) of FCSPEC))
+                                             (FONTCREATE F NIL NIL NIL 'DISPLAY))
+                            PRESSFD ← (fetch (FONTCLASSSPEC FCSPRESS) of FCSPEC)
+                            INTERPRESSFD ← (fetch (FONTCLASSSPEC FCSINTERPRESS) of FCSPEC)
+                            OTHERFDS ← (for FSPEC in (fetch (FONTCLASSSPEC FCSOTHERS) of FCSPEC)
+                                          collect (CL:UNLESS (AND (LISTP FSPEC)
+                                                                  (LITATOM (CAR FSPEC))
+                                                                  (CAR FSPEC))
+                                                         (ERROR "illegal font class specification" 
+                                                                FSPEC)) 
+                                                             (* ; "Put it in ALIST cdr format")
+                                                (CONS (CAR FSPEC)
+                                                      (COPY (CADR FSPEC]
+         (for D inside CREATEFORDEVICES do (GETFONTCLASSCOMPONENT CLASS D T))
+         CLASS])
 
 (FONTCLASSUNPARSE
-  [LAMBDA (FONTCLASS DEVICE FONT NOERRORFLG)                 (* jds "24-Jan-86 11:58")
+  [LAMBDA (FONTCLASS DEVICE FONT NOERRORFLG)                 (* ; "Edited  1-Dec-2026 23:30 by rmk")
+                                                             (* ; "Edited 30-Nov-2026 20:25 by rmk")
+                                                             (* jds "24-Jan-86 11:58")
                                                              (* ; 
                                   "Given a font class, unparse it to a form that might be reparsable")
-    (APPEND (LIST (fetch (FONTCLASS FONTCLASSNAME) of FONTCLASS)
-                  (fetch (FONTCLASS PRETTYFONT#) of FONTCLASS)
-                  (FONTUNPARSE (ffetch (FONTCLASS DISPLAYFD) of FONTCLASS))
-                  (FONTUNPARSE (ffetch (FONTCLASS PRESSFD) of FONTCLASS))
-                  (FONTUNPARSE (ffetch (FONTCLASS INTERPRESSFD) of FONTCLASS)))
-           (for X in (fetch (FONTCLASS OTHERFDS) of FONTCLASS)
-              collect (LIST (CAR X)
-                            (FONTUNPARSE (CDR X])
+    (create FONTCLASSSPEC
+           FCSNAME ← (fetch (FONTCLASS FONTCLASSNAME) of FONTCLASS)
+           FCSNUMBER ← (fetch (FONTCLASS PRETTYFONT#) of FONTCLASS)
+           FCSDISPLAY ← (FONTUNPARSE (ffetch (FONTCLASS DISPLAYFD) of FONTCLASS))
+           FCSPRESS ← (FONTUNPARSE (ffetch (FONTCLASS PRESSFD) of FONTCLASS))
+           FCSINTERPRESS ← (FONTUNPARSE (ffetch (FONTCLASS INTERPRESSFD) of FONTCLASS))
+           FCSOTHERS ← (for X FSPEC in (fetch (FONTCLASS OTHERFDS) of FONTCLASS)
+                          when (CDR X) collect (SETQ FSPEC (FONTUNPARSE (CDR X)))
+                                             (replace (FONTSPEC FSDEVICE) of FSPEC with NIL)
+                                             (CONS (CAR X)
+                                                   FSPEC])
 
 (FONTCLASSCOMPONENT
   [LAMBDA (FONTCLASS DEVICE FONT NOERRORFLG)                 (* ; "Edited  4-Jul-2025 10:32 by rmk")
@@ -361,19 +377,19 @@
     (\SETFONTCLASSCOMPONENT FONTCLASS DEVICE (FONTCREATE FONT NIL NIL NIL DEVICE])
 
 (GETFONTCLASSCOMPONENT
-  [LAMBDA (FONTCLASS DEVICE NOERRORFLG)                      (* ; "Edited  5-Jul-2025 09:54 by rmk")
+  [LAMBDA (FONTCLASS DEVICE NOERRORFLG)                      (* ; "Edited 30-Nov-2026 22:23 by rmk")
+                                                             (* ; "Edited  5-Jul-2025 09:54 by rmk")
                                                              (* ; "Edited 14-Jun-2025 20:32 by rmk")
 
     (* ;; "This is a user entry")
 
     (LET (FONT)
          (if (type? FONTCLASS FONTCLASS)
-             then (SETQ FONT (\GETFONTCLASSCOMPONENT FONTCLASS DEVICE)) 
-
-                  (* ;; "Component may no be a properly instantiated font description.  Let FONTCREATE have a try, possibly error.")
-
-                  (CL:UNLESS (type? FONTDESCRIPTOR FONT)
-                      (if (SETQ FONT (FONTCREATE FONT NIL NIL NIL 'DEVICE T))
+             then (SETQ FONT (\GETFONTCLASSCOMPONENT FONTCLASS DEVICE))
+                  (CL:UNLESS (type? FONTDESCRIPTOR FONT)     (* ; 
+                                                         "Let FONTCREATE have a try, possibly error.")
+                      (SETQ FONT (FONTCREATE FONT NIL NIL NIL DEVICE T))
+                      (if (type? FONTDESCRIPTOR FONT)
                           then (\SETFONTCLASSCOMPONENT FONTCLASS DEVICE FONT)
                         elseif NOERRORFLG
                         else (ERROR (CONCAT "Invalid " DEVICE " fontclass component")
@@ -389,6 +405,7 @@
                                          (SELECTQ DEVICE
                                              (DISPLAY (fetch (FONTCLASS DISPLAYFD) of FCLASS))
                                              (INTERPRESS (fetch (FONTCLASS INTERPRESSFD) of FCLASS))
+                                             (PRESS (fetch (FONTCLASS PRESSFD) of FCLASS))
                                              (GETMULTI (fetch (FONTCLASS OTHERFDS) of FCLASS)
                                                     DEVICE))))
 
@@ -524,7 +541,8 @@
          FONT])
 
 (\FONT.CHECKARGS1
-  [LAMBDA (SPEC STREAM NOERRORFLG)                           (* ; "Edited 19-Feb-2026 00:03 by rmk")
+  [LAMBDA (SPEC STREAM NOERRORFLG)                           (* ; "Edited 30-Nov-2026 23:09 by rmk")
+                                                             (* ; "Edited 19-Feb-2026 00:03 by rmk")
                                                              (* ; "Edited 22-Jul-2025 18:47 by rmk")
                                                              (* ; "Edited 14-Jul-2025 19:40 by rmk")
                                                              (* ; "Edited  5-Jul-2025 14:16 by rmk")
@@ -558,7 +576,7 @@
 
                              'DISPLAY))
          (if (type? FONTCLASS SPEC)
-             then (SETQ FONT (\GETFONTCLASSCOMPONENT SPEC DEVICE))
+             then (SETQ FONT (GETFONTCLASSCOMPONENT SPEC DEVICE))
                   (if (type? FONTDESCRIPTOR FONT)
                       then 
                            (* ;; "It must be a font for DEVICE")
@@ -697,7 +715,8 @@
 (DEFINEQ
 
 (\FONT.CHECKARGS
-  [LAMBDA (FAMILY SIZE FACE ROTATION DEVICE ALWAYSFONTSPEC)  (* ; "Edited 30-Sep-2026 18:17 by rmk")
+  [LAMBDA (FAMILY SIZE FACE ROTATION DEVICE ALWAYSFONTSPEC)  (* ; "Edited  2-Dec-2026 00:11 by rmk")
+                                                             (* ; "Edited 30-Sep-2026 18:17 by rmk")
                                                              (* ; "Edited 19-Sep-2026 23:11 by rmk")
                                                              (* ; "Edited  1-Sep-2026 14:56 by rmk")
                                                              (* ; "Edited 26-Aug-2026 21:05 by rmk")
@@ -739,14 +758,15 @@
                              FSROTATION ← (FONTPROP FAMILY 'ROTATION)
                              FSDEVICE ← (FONTPROP FAMILY 'DEVICE))
                       FAMILY)
-           else (CL:WHEN (AND (EQ 'CLASS (CAR (LISTP FAMILY)))
-                              (LITATOM (CADR FAMILY)))
+           else (if (type? FONTCLASS FAMILY)
+                    then (SETQ FAMILY (\FONT.CHECKARGS1 FAMILY DEVICE))
+                  elseif (AND (EQ 'CLASS (CAR (LISTP FAMILY)))
+                              (type? FONTCLASSSPEC (CDR FAMILY)))
+                    then 
+                         (* ;; "This used to be at the entry to FONTCREATE, and it returned the FONTCLASS.  That seemed wrong--FONTCREATE should always return a fontdescriptor.  So here we build a throwaway fontclass, coerce it to its device font, and fall through.")
 
-                    (* ;; "This used to be at the entry to FONTCREATE, and it returned the FONTCLASS.  That seemed wrong--FONTCREATE should always return a fontdescriptor.  So here we build a throwaway fontclass, coerce it to its device font, and fall through.")
-
-                    (SETQ FAMILY (\FONT.CHECKARGS1 (FONTCLASS (CADR FAMILY)
-                                                          (CDDR FAMILY))
-                                        DEVICE)))
+                         (SETQ FAMILY (\FONT.CHECKARGS1 (FONTCLASS (CDR FAMILY))
+                                             DEVICE)))
                 (CL:UNLESS (AND FAMILY (LITATOM FAMILY)
                                 (NEQ FAMILY T))
 
@@ -2366,33 +2386,32 @@
             (type? FONTCLASS X))
         X])
 
-(FONTUNPARSE
-  [LAMBDA (FONT)                                             (* ; "Edited  7-Sep-2025 09:19 by rmk")
-                                                             (* ; "Edited 21-Aug-2025 18:15 by rmk")
-                                                             (* ; "Edited 18-Aug-2025 00:52 by rmk")
-                                                             (* kbr%: "25-Feb-86 19:40")
+(FONTUNPARSE
+  [LAMBDA (FONT)                                             (* ; "Edited 30-Nov-2026 11:17 by rmk")
+                                                             (* ; "Edited  7-Sep-2025 09:19 by rmk")
+                                                             (* ; "Edited 21-Aug-2025 18:15 by rmk")
+                                                             (* ; "Edited 18-Aug-2025 00:52 by rmk")
+                                                             (* kbr%: "25-Feb-86 19:40")
 
-    (* ;; "Produces a minimal specification of the font or fontclass specification, for dumping by Tedit, imageobjects.")
+    (* ;; "Produces a minimal fontspec for a font or fontclass, for dumping by Tedit, imageobjects.")
 
-    (if (type? FONTCLASS FONT)
-        then (CONS 'CLASS (FONTCLASSUNPARSE FONT))
-      elseif (type? FONTDESCRIPTOR FONT)
-        then (LET ((SPEC (FONTPROP FONT 'SPEC))
-                   FACE)
-                  (SETQ FACE (FONTFACETOATOM (fetch (FONTSPEC FSFACE) of SPEC)
-                                    T))
+    (if (type? FONTCLASS FONT)
+        then (CONS 'CLASS (FONTCLASSUNPARSE FONT))
+      elseif (type? FONTDESCRIPTOR FONT)
+        then (LET [(SPEC (FONTPROP FONT 'SPEC]               (* ; 
+                                                             "Original didn't return device, so NIL")
+                  (create FONTSPEC using SPEC FSDEVICE ← NIL FSFACE ← (FONTFACETOATOM
+                                                                       (fetch (FONTSPEC FSFACE)
+                                                                          of SPEC)
+                                                                       T)))
+      elseif (type? FONTSPEC FONT)
+        then (create FONTSPEC using FONT FSFACE ← (FONTFACETOATOM (fetch (FONTSPEC FSFACE)
+                                                                     of FONT)
+                                                         T))
+      else 
+           (* ;; "Maybe get an error")
 
-                  (* ;; "Original: Don't return device, or any trailing defaults. ")
-
-                  (* ;; "We still honor that even though it is more attractive to return the whole fontspec, perhaps with device NIL.")
-
-                  (* ;; "Seems harmless to include a 0 rotation--any caller would have expected that something might appear there.")
-                                                             (* (create FONTSPEC using SPEC FSFACE 
-                                                             ← FACE FSDEVICE ← NIL))
-                  (LIST (fetch (FONTSPEC FSFAMILY) of SPEC)
-                        (fetch (FONTSPEC FSSIZE) of SPEC)
-                        FACE
-                        (fetch (FONTSPEC FSROTATION) of SPEC])
+           (FONTUNPARSE (FONTCREATE FONT])
 
 (SETFONTDESCRIPTOR
   [LAMBDA (FAMILY SIZE FACE ROTATION DEVICE FONT)            (* ; "Edited 28-Aug-2025 14:43 by rmk")
@@ -3142,7 +3161,8 @@
                   BACKCOLOR ← (OR BACKCOLOR (fetch (FONTFACE BACKCOLOR) of BASE])
 
 (FONTFACETOATOM
-  [LAMBDA (FACE NOERROR)                                     (* ; "Edited 22-Jan-2026 08:13 by rmk")
+  [LAMBDA (FACE NOERROR)                                     (* ; "Edited 30-Nov-2026 22:22 by rmk")
+                                                             (* ; "Edited 22-Jan-2026 08:13 by rmk")
                                                              (* ; "Edited  7-Sep-2025 09:19 by rmk")
     (LET (ATOM)
          (SETQ ATOM (if (type? FONTFACE FACE)
@@ -3164,13 +3184,13 @@
                                               (LIST "-" (fetch (FONTFACE BACKCOLOR) of FACE)
                                                     "-"
                                                     (fetch (FONTFACE FORECOLOR) of FACE)))]
-                      elseif (AND FACE (LITATOM FACE)
+                      elseif [AND FACE (LITATOM FACE)
                                   (MEMB (NTHCHARCODE FACE 1)
-                                        (CHARCODE M B L *))
+                                        (CHARCODE (M B L *)))
                                   (MEMB (NTHCHARCODE FACE 2)
-                                        (CHARCODE I R *))
+                                        (CHARCODE (I R *)))
                                   (MEMB (NTHCHARCODE FACE 3)
-                                        (CHARCODE R C E *)))
+                                        (CHARCODE (R C E *]
                         then FACE
                       elseif (NOT NOERROR)
                         then (\ILLEGAL.ARG FACE])
@@ -3330,6 +3350,16 @@
                                                      (IGEQ (fetch (FONTSPEC FSSIZE) of DATUM)
                                                            0))
                                                 (EQ '* (fetch (FONTSPEC FSSIZE) of DATUM])
+
+(RECORD FONTCLASSSPEC (FCSNAME . FCSFONTS)
+                      (RECORD FCSFONTS (FCSNUMBER FCSDISPLAY FCSPRESS FCSINTERPRESS . FCSOTHERS))
+                      [TYPE? (AND (LISTP DATUM)
+                                  (LITATOM (fetch (FONTCLASSSPEC FCSNAME) of DATUM))
+                                  (OR (NULL (fetch (FONTCLASSSPEC FCSNUMBER) of DATUM))
+                                      (FIXP (fetch (FONTCLASSSPEC FCSNUMBER) of DATUM)))
+                                  (OR (type? FONTDESCRIPTOR (fetch (FONTCLASSSPEC FCSDISPLAY)
+                                                               of DATUM))
+                                      (type? FONTSPEC (fetch (FONTCLASSSPEC FCSDISPLAY) of DATUM])
 )
 
 (/DECLAREDATATYPE 'FONTCLASS '(BYTE POINTER POINTER POINTER POINTER POINTER)
@@ -4377,41 +4407,41 @@
 (ADDTOVAR LAMA FONTCOPY FONTDEVICEPROP)
 )
 (DECLARE%: DONTCOPY
-  (FILEMAP (NIL (6830 16497 (CHARWIDTH 6840 . 7629) (CHARWIDTHY 7631 . 9148) (STRINGWIDTH 9150 . 10187) 
-(\CHARWIDTH.DISPLAY 10189 . 10604) (\STRINGWIDTH.DISPLAY 10606 . 11034) (\STRINGWIDTH.GENERIC 11036 . 
-16495)) (16498 23130 (DEFAULTFONT 16508 . 17793) (FONTCLASS 17795 . 20067) (FONTCLASSUNPARSE 20069 . 
-20970) (FONTCLASSCOMPONENT 20972 . 21560) (SETFONTCLASSCOMPONENT 21562 . 22004) (GETFONTCLASSCOMPONENT
- 22006 . 23128)) (24578 44473 (FONTCREATE 24588 . 28100) (FONTCREATE1 28102 . 30761) (
-FONTCREATE.SLUGFD 30763 . 33020) (\FONT.CHECKARGS1 33022 . 37727) (\FONTCREATE1.NOFN 37729 . 37943) (
-FONTFILEP 37945 . 38833) (\READCHARSET 38835 . 44053) (FONTCHARSETS 44055 . 44471)) (44474 53076 (
-\FONT.CHECKARGS 44484 . 52759) (\CHARSET.CHECK 52761 . 53074)) (53077 61212 (COERCEFONTSPEC 53087 . 
-60523) (COERCEFONTSPEC.TARGETFACE 60525 . 61210)) (63667 69383 (MAKEFONTSPEC 63677 . 66209) (
-FONTSPEC.TO.FONTDESCRIPTOR 66211 . 68493) (FONT.CHANGESPEC 68495 . 69381)) (69384 79373 (COMPLETE.FONT
- 69394 . 71419) (COMPLETEFONTP 71421 . 72159) (COMPLETE.CHARSET 72161 . 76445) (PRUNESLUGCSINFOS 76447
- . 77758) (MONOSPACEFONTP 77760 . 79371)) (79412 94462 (FONTASCENT 79422 . 79933) (FONTDESCENT 79935
- . 80656) (FONTHEIGHT 80658 . 81170) (FONTPROP 81172 . 89537) (\AVGCHARWIDTH 89539 . 90258) (
-FONTPROP.MACROFN 90260 . 94460)) (94844 96714 (FONTDEVICEPROP 94854 . 96712)) (96831 97685 (EDITCHAR 
-96841 . 97683)) (97731 111202 (GETCHARBITMAP 97741 . 98995) (PUTCHARBITMAP 98997 . 101269) (
-\GETCHARBITMAP.CSINFO 101271 . 104239) (\PUTCHARBITMAP.CSINFO 104241 . 111200)) (111203 128110 (
-MOVECHARBITMAP 111213 . 113107) (MOVEFONTCHARS 113109 . 117815) (\MOVEFONTCHAR 117817 . 122338) (
-\MOVEFONTCHARS.SOURCEDATA 122340 . 128108)) (128768 138261 (SLUGCHARP 128778 . 129825) (\SLUGSETUP 
-129827 . 132315) (\BUILDSLUGCSINFO 132317 . 135696) (\MAKESLUGCHAR 135698 . 138259)) (138938 150495 (
-FONTFILES 138948 . 142177) (FONTSPECFROMFILENAME 142179 . 146948) (FILENAMEFROMFONTSPEC 146950 . 
-150493)) (150496 185399 (FONTCOPY 150506 . 157636) (FONTP 157638 . 157937) (FONTUNPARSE 157939 . 
-159662) (SETFONTDESCRIPTOR 159664 . 161128) (\STREAMCHARWIDTH 161130 . 165141) (\COERCECHARSET 165143
- . 168750) (\FONTSYMBOL 168752 . 169406) (\DEVICESYMBOL 169408 . 170192) (\FONTFACE 170194 . 177398) (
-\FONTFACE.COLOR 177400 . 184182) (SETFONTCHARENCODING 184184 . 185397)) (185400 204707 (FONTSAVAILABLE
- 185410 . 190883) (FONTEXISTS? 190885 . 195561) (\SEARCHFONTFILES 195563 . 199293) (FLUSHFONTCACHE 
-199295 . 202000) (SORTFONTSPECS 202002 . 204705)) (204708 211071 (MATCHFONTFACE 204718 . 205793) (
-MAKEFONTFACE 205795 . 207545) (FONTFACETOATOM 207547 . 209797) (FONTFACE.STARS 209799 . 211069)) (
-211418 211910 (\UNITWIDTHSVECTOR 211428 . 211908)) (230153 232668 (FONTDESCRIPTOR.DEFPRINT 230163 . 
-232190) (FONTCLASS.DEFPRINT 232192 . 232666)) (236539 239668 (\CREATEKERNELEMENT 236549 . 236907) (
-\FSETLEFTKERN 236909 . 237739) (\FGETLEFTKERN 237741 . 239666)) (239669 251927 (\CREATEFONT 239679 . 
-243314) (\CREATECHARSET 243316 . 246423) (\INSTALLCHARSETINFO 246425 . 250198) (
-\INSTALLCHARSETINFO.CHARENCODING 250200 . 251273) (\COPYCHARSETINFO 251275 . 251925)) (252840 263771 (
-\CREATEFONT.DISPLAY 252850 . 256179) (\CREATECHARSET.DISPLAY 256181 . 260053) (\FONTEXISTS?.DISPLAY 
-260055 . 263051) (FONTSAVAILABLE.DISPLAY 263053 . 263769)) (263772 272818 (FAKEFACE.CHARSET 263782 . 
-268066) (MAKEBOLD.CHAR 268068 . 270144) (MAKEITALIC.CHAR 270146 . 272816)) (272849 282033 (
-\ROTATECSINFO 272859 . 278042) (\ROTATECSINFO.BITMAP 278044 . 278886) (\ROTATECSINFO.OFFSETS 278888 . 
-281016) (\ROTATECSINFO.IMAGEWIDTHS 281018 . 282031)) (282034 283208 (\SFMAKECOLOR 282044 . 283206)))))
+  (FILEMAP (NIL (6683 16350 (CHARWIDTH 6693 . 7482) (CHARWIDTHY 7484 . 9001) (STRINGWIDTH 9003 . 10040) 
+(\CHARWIDTH.DISPLAY 10042 . 10457) (\STRINGWIDTH.DISPLAY 10459 . 10887) (\STRINGWIDTH.GENERIC 10889 . 
+16348)) (16351 24777 (DEFAULTFONT 16361 . 17646) (FONTCLASS 17648 . 21044) (FONTCLASSUNPARSE 21046 . 
+22474) (FONTCLASSCOMPONENT 22476 . 23064) (SETFONTCLASSCOMPONENT 23066 . 23508) (GETFONTCLASSCOMPONENT
+ 23510 . 24775)) (26328 46335 (FONTCREATE 26338 . 29850) (FONTCREATE1 29852 . 32511) (
+FONTCREATE.SLUGFD 32513 . 34770) (\FONT.CHECKARGS1 34772 . 39589) (\FONTCREATE1.NOFN 39591 . 39805) (
+FONTFILEP 39807 . 40695) (\READCHARSET 40697 . 45915) (FONTCHARSETS 45917 . 46333)) (46336 55170 (
+\FONT.CHECKARGS 46346 . 54853) (\CHARSET.CHECK 54855 . 55168)) (55171 63306 (COERCEFONTSPEC 55181 . 
+62617) (COERCEFONTSPEC.TARGETFACE 62619 . 63304)) (65761 71477 (MAKEFONTSPEC 65771 . 68303) (
+FONTSPEC.TO.FONTDESCRIPTOR 68305 . 70587) (FONT.CHANGESPEC 70589 . 71475)) (71478 81467 (COMPLETE.FONT
+ 71488 . 73513) (COMPLETEFONTP 73515 . 74253) (COMPLETE.CHARSET 74255 . 78539) (PRUNESLUGCSINFOS 78541
+ . 79852) (MONOSPACEFONTP 79854 . 81465)) (81506 96556 (FONTASCENT 81516 . 82027) (FONTDESCENT 82029
+ . 82750) (FONTHEIGHT 82752 . 83264) (FONTPROP 83266 . 91631) (\AVGCHARWIDTH 91633 . 92352) (
+FONTPROP.MACROFN 92354 . 96554)) (96938 98808 (FONTDEVICEPROP 96948 . 98806)) (98925 99779 (EDITCHAR 
+98935 . 99777)) (99825 113296 (GETCHARBITMAP 99835 . 101089) (PUTCHARBITMAP 101091 . 103363) (
+\GETCHARBITMAP.CSINFO 103365 . 106333) (\PUTCHARBITMAP.CSINFO 106335 . 113294)) (113297 130204 (
+MOVECHARBITMAP 113307 . 115201) (MOVEFONTCHARS 115203 . 119909) (\MOVEFONTCHAR 119911 . 124432) (
+\MOVEFONTCHARS.SOURCEDATA 124434 . 130202)) (130862 140355 (SLUGCHARP 130872 . 131919) (\SLUGSETUP 
+131921 . 134409) (\BUILDSLUGCSINFO 134411 . 137790) (\MAKESLUGCHAR 137792 . 140353)) (141032 152589 (
+FONTFILES 141042 . 144271) (FONTSPECFROMFILENAME 144273 . 149042) (FILENAMEFROMFONTSPEC 149044 . 
+152587)) (152590 187378 (FONTCOPY 152600 . 159730) (FONTP 159732 . 160031) (FONTUNPARSE 160033 . 
+161641) (SETFONTDESCRIPTOR 161643 . 163107) (\STREAMCHARWIDTH 163109 . 167120) (\COERCECHARSET 167122
+ . 170729) (\FONTSYMBOL 170731 . 171385) (\DEVICESYMBOL 171387 . 172171) (\FONTFACE 172173 . 179377) (
+\FONTFACE.COLOR 179379 . 186161) (SETFONTCHARENCODING 186163 . 187376)) (187379 206686 (FONTSAVAILABLE
+ 187389 . 192862) (FONTEXISTS? 192864 . 197540) (\SEARCHFONTFILES 197542 . 201272) (FLUSHFONTCACHE 
+201274 . 203979) (SORTFONTSPECS 203981 . 206684)) (206687 213162 (MATCHFONTFACE 206697 . 207772) (
+MAKEFONTFACE 207774 . 209524) (FONTFACETOATOM 209526 . 211888) (FONTFACE.STARS 211890 . 213160)) (
+213509 214001 (\UNITWIDTHSVECTOR 213519 . 213999)) (233019 235534 (FONTDESCRIPTOR.DEFPRINT 233029 . 
+235056) (FONTCLASS.DEFPRINT 235058 . 235532)) (239405 242534 (\CREATEKERNELEMENT 239415 . 239773) (
+\FSETLEFTKERN 239775 . 240605) (\FGETLEFTKERN 240607 . 242532)) (242535 254793 (\CREATEFONT 242545 . 
+246180) (\CREATECHARSET 246182 . 249289) (\INSTALLCHARSETINFO 249291 . 253064) (
+\INSTALLCHARSETINFO.CHARENCODING 253066 . 254139) (\COPYCHARSETINFO 254141 . 254791)) (255706 266637 (
+\CREATEFONT.DISPLAY 255716 . 259045) (\CREATECHARSET.DISPLAY 259047 . 262919) (\FONTEXISTS?.DISPLAY 
+262921 . 265917) (FONTSAVAILABLE.DISPLAY 265919 . 266635)) (266638 275684 (FAKEFACE.CHARSET 266648 . 
+270932) (MAKEBOLD.CHAR 270934 . 273010) (MAKEITALIC.CHAR 273012 . 275682)) (275715 284899 (
+\ROTATECSINFO 275725 . 280908) (\ROTATECSINFO.BITMAP 280910 . 281752) (\ROTATECSINFO.OFFSETS 281754 . 
+283882) (\ROTATECSINFO.IMAGEWIDTHS 283884 . 284897)) (284900 286074 (\SFMAKECOLOR 284910 . 286072)))))
 STOP

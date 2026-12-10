@@ -1,11 +1,14 @@
 (DEFINE-FILE-INFO :PACKAGE "INTERLISP" :READTABLE "INTERLISP" :BASE 10)
 
-(FILECREATED " 5-Dec-2026 10:15:11" {MEDLEY}<library>TEDIT>TEDIT-PAGE.;360 131675 
+(FILECREATED " 9-Dec-2026 16:48:15" {MEDLEY}<library>tedit>TEDIT-PAGE.;361 124167 
 
       :EDIT-BY rmk
 
-      :CHANGES-TO (VARS TEDIT-PAGECOMS)
-                  (FNS TEDIT.PAGENO.PARAGRAPH)
+      :CHANGES-TO (FNS \TEDIT.FORMAT.PAGE \TEDIT.FORMAT.TEXT \TEDIT.FORMAT.FOLIO 
+                       \TEDIT.FORMAT.HEADING TEDIT.TO.IMAGEFILE TEDIT.GET.PAGEFORMAT 
+                       \TEDIT.FORMAT.HEADINGS \TEDIT.FORMAT.BOXLINES TEDIT.PAGENO.PARAGRAPH)
+                  (RECORDS PAGEFORMATTINGSTATE)
+                  (VARS TEDIT-PAGECOMS)
 
       :PREVIOUS-DATE "27-Nov-2026 22:39:40" {MEDLEY}<library>TEDIT>TEDIT-PAGE.;359)
 
@@ -56,10 +59,10 @@
         (COMS 
               (* ;; "Perform page layout, based on a regular expression of typed regions.")
 
-              (FNS \TEDIT.FORMATBOX \TEDIT.FORMAT.PAGE \TEDIT.FORMAT.TEXT \TEDIT.FORMAT.BOXLINES 
-                   \TEDIT.FORMAT.FOLIO \TEDIT.HARDCOPY.PRINTBOX)
+              (FNS \TEDIT.FORMAT.PAGE \TEDIT.FORMAT.TEXT \TEDIT.FORMAT.BOXLINES \TEDIT.FORMAT.FOLIO 
+                   \TEDIT.HARDCOPY.PRINTBOX)
               (DECLARE%: EVAL@COMPILE DONTCOPY (MACROS WIDOWP ORPHANP))
-              (FNS \TEDIT.FORMAT.HEADING \TEDIT.FORMAT.HEADING.NEXTCHNO)
+              (FNS \TEDIT.FORMAT.HEADINGS \TEDIT.FORMAT.HEADING.NEXTCHNO)
               (FNS \TEDIT.FORMAT.FOOTNOTES \TEDIT.FORMAT.FOOTNOTE.LINES))
         [COMS 
               (* ;; "Handle varying paper sizes")
@@ -127,7 +130,8 @@
                                       "T if this is a recto/odd page, NIL if it's a verso/even page.")
                                REQUIREDREGIONTYPE            (* ; "If STATE is SEARCHING, the kind of box we're looking for.  If STATE is :SEARCHING-FOR-EQUIVALENT-PAGE, this is the page count for the matching page.")
                                CHNO                          (* ; "Our position in that stream")
-                               PRESSREGION                   (* ; "The press code's REGION info.")
+                               NIL                           (* ; 
+                                                     "Was PRESSREGION: The press code's REGION info.")
                                PAGEHEADINGS                  (* ; 
                                        "An alist of current heading charnos, indexed by heading type")
                                PAGEFOOTNOTELINES             (* ; 
@@ -656,7 +660,8 @@
           TSTREAM])
 
 (TEDIT.GET.PAGEFORMAT
-  [LAMBDA (TSTREAM PAGETYPE NOERROR)                         (* ; "Edited 13-Aug-2026 22:52 by rmk")
+  [LAMBDA (TSTREAM PAGETYPE NOERROR)                         (* ; "Edited  9-Dec-2026 08:36 by rmk")
+                                                             (* ; "Edited 13-Aug-2026 22:52 by rmk")
                                                              (* ; "Edited 24-Jul-2026 08:41 by rmk")
                                                              (* ; "Edited 30-Aug-2024 15:19 by rmk")
 
@@ -671,8 +676,15 @@
                                         (FGETTOBJ (TEXTOBJ TSTREAM)
                                                TXTPAGEFRAMES))
                             elseif (LISTP TSTREAM)
-                            else (TEXTSTREAM TSTREAM)))
+                            else                             (* ; "3 singles")
+                                 (TEXTSTREAM TSTREAM)))
               REST)
+             (CL:WHEN (FIXP PAGETYPE)
+                 (SETQ PAGETYPE (if (EQ PAGETYPE 1)
+                                    then 'FIRST
+                                  elseif (ODDP PAGETYPE)
+                                    then 'RIGHT
+                                  else 'LEFT)))
              (if (LISTP PAGEREGION)
                  then                                        (* ; "Maybe this should be deprecated.")
                       (SELECTQ PAGETYPE
@@ -712,7 +724,8 @@
 (DEFINEQ
 
 (TEDIT.TO.IMAGEFILE
-  [LAMBDA (TSTREAM IMAGEFILE IMAGETYPE OPTIONS)              (* ; "Edited 19-Nov-2026 15:20 by rmk")
+  [LAMBDA (TSTREAM IMAGEFILE IMAGETYPE OPTIONS)              (* ; "Edited  9-Dec-2026 08:45 by rmk")
+                                                             (* ; "Edited 19-Nov-2026 15:20 by rmk")
                                                              (* ; "Edited 19-Oct-2026 12:44 by rmk")
                                                              (* ; "Edited 17-Oct-2026 10:42 by rmk")
                                                              (* ; "Edited 12-Oct-2026 17:49 by rmk")
@@ -766,7 +779,6 @@
                                            MAXPAGE# _ (OR (LISTGET OPTIONS 'ENDPG)
                                                           MAX.SMALLP)
                                            CHNO _ 1
-                                           PRESSREGION _ TEDIT.DEFAULTPAGEREGION
                                            PAGE#TEXT _ (CAR (LISTP PAGENUMGOPTION))
                                            PAGE#GENERATOR _ (CDR (LISTP PAGENUMGOPTION]
                    IMAGESTREAM PAGEREGION)                   (* ; 
@@ -797,27 +809,32 @@
                   (* ;; "The right margin must be big enough to prevent line wrap on landscaped 14 inch paper, with Postscript's scaling of .01-point increments. (~ 101,000).  This will cause a performance hit.  Sigh.  JDS 9/5/89")
 
                   (DSPRIGHTMARGIN 131072 IMAGESTREAM)
-                  (while (ILEQ (GETPFS FORMATTINGSTATE CHNO)
-                               (FGETTOBJ TEXTOBJ TEXTLEN))
+                  [while (ILEQ (GETPFS FORMATTINGSTATE CHNO)
+                               (FGETTOBJ TEXTOBJ TEXTLEN)) first (SETQ PAGEREGION (
+                                                                                 TEDIT.GET.PAGEFORMAT
+                                                                                   TSTREAM 1))
                      do 
-                        (* ;; "Format pages according to the existing layout.  This always starts out with a SEQUENCE page region that leads to a first-page region followed by an ALTERNATE  of even/odd page-regions that loops, as created by TEDIT.COMPOUND.PAGEFORMAT.  Not clear that sequence and alternate are ever used in any other context, why pretend?  Could just do the calls for the first and the even/odd looping here, with direct calls to \TEDIT.FORMATPAGE")
+                        (* ;; "Format pages according to the existing layout.  ")
 
-                        (\TEDIT.FORMATBOX TSTREAM IMAGESTREAM (GETPFS FORMATTINGSTATE CHNO)
-                               PAGEREGION FORMATTINGSTATE T) (* ; 
+                        (\TEDIT.FORMAT.PAGE TSTREAM IMAGESTREAM PAGEREGION FORMATTINGSTATE) 
+                                                             (* ; 
                                                              "Suppress headings at next level.  Why?")
-                        (CL:WHEN (EQ (GETPFS FORMATTINGSTATE STATE)
-                                     :NEW-PAGE-LAYOUT)
+                        (SETQ PAGEREGION (if (EQ (GETPFS FORMATTINGSTATE STATE)
+                                                 :NEW-PAGE-LAYOUT)
+                                             then 
 
-                            (* ;; "New page layout got specified.  Prepare to re-enter the formatting code and skip to the equivalent page in the new format.")
+                                      (* ;; "New page layout got specified.  Prepare to re-enter the formatting code and skip to the equivalent page in the new format.")
 
-                            (SETQ PAGEREGION (GETPFS FORMATTINGSTATE NEWPAGELAYOUT))
+                                 (* ;; "Set up the formatting state so code knows we're looking for an equivalent page, and which page it is. (The SUB1 is because we counted an extra page for the page on which the new payout was detected.)")
 
-                            (* ;; "Set up the formatting state so code knows we're looking for an equivalent page, and which page it is. (The SUB1 is because we counted an extra page for the page on which the new payout was detected.)")
-
-                            (SETPFS FORMATTINGSTATE REQUIREDREGIONTYPE (SUB1 (GETPFS FORMATTINGSTATE
-                                                                                    PAGECOUNT)))
-                            (SETPFS FORMATTINGSTATE PAGECOUNT 0)
-                            (SETPFS FORMATTINGSTATE STATE :SEARCHING-FOR-EQUIVALENT-PAGE)))
+                                                  (SETPFS FORMATTINGSTATE REQUIREDREGIONTYPE
+                                                         (SUB1 (GETPFS FORMATTINGSTATE PAGECOUNT)))
+                                                  (SETPFS FORMATTINGSTATE PAGECOUNT 0)
+                                                  (SETPFS FORMATTINGSTATE STATE 
+                                                         :SEARCHING-FOR-EQUIVALENT-PAGE)
+                                                  (GETPFS FORMATTINGSTATE NEWPAGELAYOUT)
+                                           else (TEDIT.GET.PAGEFORMAT TSTREAM (GETPFS FORMATTINGSTATE
+                                                                                     PAGENUM]
                   (TEDIT.APPLYFNS TSTREAM 'AFTERHARDCOPYFN)
 
                   (* ;; "So caller can formulate a prompt message TEDIT.IMAGEFILE.MESSAGE")
@@ -838,132 +855,8 @@
 
 (DEFINEQ
 
-(\TEDIT.FORMATBOX
-  [LAMBDA (TSTREAM IMAGESTREAM STARTINGCHNO PAGEREGION FORMATTINGSTATE HEADINGS?)
-                                                             (* ; "Edited 18-Nov-2026 17:27 by rmk")
-                                                             (* ; "Edited 10-Nov-2026 22:38 by rmk")
-                                                             (* ; "Edited 14-Oct-2026 16:09 by rmk")
-                                                             (* ; "Edited 12-Oct-2026 22:43 by rmk")
-                                                             (* ; "Edited 10-Oct-2026 08:33 by rmk")
-                                                             (* ; "Edited 29-Jul-2026 05:55 by rmk")
-                                                             (* ; "Edited 26-Jul-2026 00:15 by rmk")
-                                                             (* ; "Edited 22-Jul-2026 10:16 by rmk")
-                                                             (* ; "Edited 21-Apr-2025 18:50 by rmk")
-                                                             (* ; "Edited 20-Nov-2024 12:37 by rmk")
-                                                             (* ; "Edited 17-Nov-2024 19:10 by rmk")
-                                                             (* ; "Edited 21-Oct-2024 00:33 by rmk")
-                                                             (* ; "Edited 13-Mar-2024 17:09 by rmk")
-                                                             (* ; "Edited 20-Jan-2024 12:16 by rmk")
-                                                             (* ; "Edited 28-Jun-2023 15:54 by rmk")
-                                                             (* ; "Edited 22-Jun-2023 21:50 by rmk")
-                                                             (* ; "Edited  9-May-2023 18:22 by rmk")
-                                                             (* ; "Edited 15-Feb-2023 23:47 by rmk")
-                                                             (* ; "Edited 30-May-91 12:51 by jds")
-
-    (* ;; 
-    "Grab text from the TSTREAM, starting with STARTINGCHNO, and use it to fill REGION on a page.  ")
-
-    (* ;; "This updates the CHNO field of the  PAGEFORMATTINGSTATE")
-
-    (LET* ((TEXTOBJ (FTEXTOBJ TSTREAM))
-           (REGION (fetch (PAGEREGION REGIONSPEC) of PAGEREGION))
-           (TEXTLEN (TEXTLEN TEXTOBJ))
-           CHNO LINES LAST-CHNO SUBREGIONSPEC)
-          (SELECTQ (fetch REGIONFILLMETHOD of PAGEREGION)
-              (TEXT                                          (* ; 
-                                  "A normal text region.  Fill it with text formatted the usual way.")
-                    (CL:UNLESS HEADINGS?
-                        (SETQ LINES (\TEDIT.FORMAT.TEXT TSTREAM IMAGESTREAM STARTINGCHNO PAGEREGION 
-                                           FORMATTINGSTATE))))
-              (FOLIO 
-                     (* ;; "A Page Number.  This formats and prints its own lines.")
-
-                     (\TEDIT.FORMAT.FOLIO TEXTOBJ IMAGESTREAM FORMATTINGSTATE PAGEREGION))
-              (HEADING                                       (* ; 
-                          "A Page heading.  Fill it in from a text source we saved for the occasion.")
-                       (CL:WHEN HEADINGS?
-                           (SETQ LINES (\TEDIT.FORMAT.HEADING TSTREAM IMAGESTREAM FORMATTINGSTATE 
-                                              PAGEREGION))))
-              (PAGE 
-                    (* ;; "This box is really a PAGE FRAME, no lines here.  Fill it in and do whatever other processing is needful for end of page.")
-
-                    (\TEDIT.FORMAT.PAGE TSTREAM IMAGESTREAM STARTINGCHNO PAGEREGION FORMATTINGSTATE))
-              ((RECURSIVE SEQUENCE ALTERNATE SELECTION REPEAT) 
-                                                             (* ; 
-                                                    "This box is really a list of boxes.  Fill them.")
-                   (SELECTQ (fetch REGIONFILLMETHOD of PAGEREGION)
-                       ((SEQUENCE RECURSIVE)                 (* ; 
-                                                   "Just run thru filling in the sub-boxes in order.")
-                            (for SUBREGION SUBREGIONSPEC in (fetch (PAGEREGION REGIONSUBBOXES)
-                                                               of PAGEREGION)
-                               while (AND (ILEQ (GETPFS FORMATTINGSTATE CHNO)
-                                                TEXTLEN)
-                                          (NEQ (GETPFS FORMATTINGSTATE STATE)
-                                               :NEW-PAGE-LAYOUT))
-                               when (ILEQ (OR (GETPFS FORMATTINGSTATE PAGENUM)
-                                              MAX.SMALLP)
-                                          (OR (GETPFS FORMATTINGSTATE MAXPAGE#)
-                                              MIN.SMALLP))
-                               do [SETQ SUBREGIONSPEC (create REGION
-                                                         using (fetch REGIONSPEC of SUBREGION)
-                                                               LEFT _
-                                                               (IPLUS (fetch (REGION LEFT)
-                                                                         of (fetch REGIONSPEC
-                                                                               of SUBREGION))
-                                                                      (fetch (REGION LEFT)
-                                                                         of REGION))
-                                                               BOTTOM _
-                                                               (IPLUS (fetch (REGION BOTTOM)
-                                                                         of (fetch REGIONSPEC
-                                                                               of SUBREGION))
-                                                                      (fetch (REGION BOTTOM)
-                                                                         of REGION]
-                                  (\TEDIT.FORMATBOX TSTREAM IMAGESTREAM (GETPFS FORMATTINGSTATE CHNO)
-                                         (create PAGEREGION using SUBREGION REGIONSPEC _ 
-                                                                  SUBREGIONSPEC)
-                                         FORMATTINGSTATE HEADINGS?)))
-                       (ALTERNATE                            (* ; 
-                                                  "Run through the sub-boxes repeatedly in sequence.")
-                                  (while (AND (ILEQ (GETPFS FORMATTINGSTATE CHNO)
-                                                    TEXTLEN)
-                                              (NEQ :NEW-PAGE-LAYOUT (GETPFS FORMATTINGSTATE STATE)))
-                                     do (for SUBREGION SUBREGIONSPEC in (fetch (PAGEREGION 
-                                                                                      REGIONSUBBOXES)
-                                                                           of PAGEREGION)
-                                           while (ILEQ (GETPFS FORMATTINGSTATE CHNO)
-                                                       TEXTLEN) unless (EQ (GETPFS FORMATTINGSTATE 
-                                                                                  STATE)
-                                                                           :NEW-PAGE-LAYOUT)
-                                           do [SETQ SUBREGIONSPEC
-                                               (create REGION
-                                                  using (fetch REGIONSPEC of SUBREGION)
-                                                        LEFT _ (IPLUS (fetch (REGION LEFT)
-                                                                         of (fetch REGIONSPEC
-                                                                               of SUBREGION))
-                                                                      (fetch (REGION LEFT)
-                                                                         of REGION))
-                                                        BOTTOM _ (IPLUS (fetch (REGION BOTTOM)
-                                                                           of (fetch REGIONSPEC
-                                                                                 of SUBREGION))
-                                                                        (fetch (REGION BOTTOM)
-                                                                           of REGION]
-                                              (\TEDIT.FORMATBOX TSTREAM IMAGESTREAM (GETPFS 
-                                                                                      FORMATTINGSTATE
-                                                                                           CHNO)
-                                                     (create PAGEREGION using SUBREGION REGIONSPEC _
-                                                                              SUBREGIONSPEC)
-                                                     FORMATTINGSTATE HEADINGS?))))
-                       (SELECTION                            (* ; 
-                                                "Do one or another box, depending on some criterion."))
-                       (\TEDIT.THELP)))
-              NIL)
-
-          (* ;; "We now have the list of lines to be printed in this box")
-
-          (\TEDIT.HARDCOPY.PRINTBOX LINES TSTREAM IMAGESTREAM PAGEREGION])
-
 (\TEDIT.FORMAT.PAGE
-  [LAMBDA (TSTREAM IMAGESTREAM CHNO PAGEREGION FORMATTINGSTATE)
+  [LAMBDA (TSTREAM IMAGESTREAM PAGEREGION FORMATTINGSTATE)   (* ; "Edited  9-Dec-2026 11:20 by rmk")
                                                              (* ; "Edited 20-Nov-2026 11:51 by rmk")
                                                              (* ; "Edited 19-Nov-2026 11:32 by rmk")
                                                              (* ; "Edited 28-Jul-2026 00:19 by rmk")
@@ -1007,12 +900,23 @@
             (END-OF-PAGE-FN (GETTEXTPROP TSTREAM 'END-OF-PAGE-FN))
             (PRE-EXISTING-FONT (DSPFONT NIL IMAGESTREAM))
             (TEXTLEN (TEXTLEN TEXTOBJ))
+            (CHNO (GETPFS FORMATTINGSTATE CHNO))
+            (BINDING (GETTEXTPROP TSTREAM 'BINDING T))
             END-OF-PAGE-MARKER PC NEWPARALOOKS)
 
      (* ;; "For real page independence, we need to reset the font to where it was as of the beginning of the page before calling DSPNEWPAGE.  This avoids font creation in a page prolog, which might get missed otherwise.")
                                                              (* ; 
                                                              "Print in the usual region on the page")
            (CL:UNLESS (ILEQ CHNO TEXTLEN)
+                  (RETURN))
+           (CL:UNLESS PAGE#
+
+               (* ;; "If this page template specifies a starting page number, use it.")
+
+               (SETQ PAGE# (GETTEXTPROP TSTREAM 'STARTINGPAGE# T))
+               (SETPFS FORMATTINGSTATE PAGENUM PAGE#)
+               (PUTTEXTPROP TSTREAM 'PAGENUM PAGE#))
+           (CL:UNLESS (<= MINPAGE# PAGE# MAXPAGE#)
                   (RETURN))
            (SETQ PC (\TEDIT.ALIGNEDPIECE CHNO TEXTOBJ))
            (SETQ NEWPARALOOKS (\TEDIT.APPLY.PARASTYLES (PPARALOOKS PC)
@@ -1034,16 +938,18 @@
 
      (* ;; "")
 
-           (CL:UNLESS PAGE#
-
-               (* ;; "If this page template specifies a starting page number, use it.")
-
-               (SETQ PAGE# (GETTEXTPROP TSTREAM 'STARTINGPAGE# T))
-               (SETPFS FORMATTINGSTATE PAGENUM PAGE#)
-               (PUTTEXTPROP TSTREAM 'PAGENUM PAGE#))
+           (CL:WHEN BINDING
+               (SETQ BINDING (SCALEUP IMAGESTREAM (GETTEXTPROP TSTREAM 'BINDING T)))
+               (HELP)
+               [SETQ REGION (create REGION using REGION LEFT _
+                                                 (IPLUS (fetch (REGION LEFT) of REGION)
+                                                        (CL:IF (ODDP (GETTEXTPROP TSTREAM
+                                                                            'PAGENUM))
+                                                            BINDING
+                                                            (IMINUS BINDING))])
            (CL:WHEN (LISTGET PAGEPROPS 'LANDSCAPE?)          (* ; "This is a landscape page.")
                (STREAMPROP IMAGESTREAM 'PRINTERMODE 'LANDSCAPE)
-                                                             (* ; "Put the info. into stream ")
+                                                             (* ; "Put the info into stream ")
                (DSPPUSHSTATE IMAGESTREAM)
                (DSPROTATE 90 IMAGESTREAM)
                (DSPTRANSLATE 0 (IMINUS (ffetch (REGION HEIGHT) of REGION))
@@ -1054,22 +960,16 @@
 
      (* ;; "")
 
-     (* ;; "Fill up the next complete page, finding and recording headings, but not applying them")
+     (* ;; "Fill up the next page, finding and recording headings, but not applying them")
 
-           (SETPFS FORMATTINGSTATE CHNO CHNO)
-           (for SUBREGION in (fetch (PAGEREGION REGIONSUBBOXES) of PAGEREGION)
-              while (ILEQ CHNO TEXTLEN) do 
-                                           (* ;; 
-                 "Now format the subregions of the page. The CHNO field may be updated by each call.")
+           [\TEDIT.FORMAT.TEXT TSTREAM IMAGESTREAM FORMATTINGSTATE
+                  (find SUBREGION in (fetch (PAGEREGION REGIONSUBBOXES) of PAGEREGION)
+                     suchthat (EQ 'TEXT (fetch REGIONFILLMETHOD of SUBREGION]
 
-                                           (\TEDIT.FORMATBOX TSTREAM IMAGESTREAM CHNO SUBREGION 
-                                                  FORMATTINGSTATE)
-                                           (SETQ CHNO (GETPFS FORMATTINGSTATE CHNO)))
+     (* ;; "Format the page headings and number, if any")
 
-     (* ;; "Now applying the headings appropriate to this page.")
-
-           (for SUBREGION in (fetch (PAGEREGION REGIONSUBBOXES) of PAGEREGION)
-              do (\TEDIT.FORMATBOX TSTREAM IMAGESTREAM CHNO SUBREGION FORMATTINGSTATE T))
+           (\TEDIT.FORMAT.HEADINGS TSTREAM IMAGESTREAM FORMATTINGSTATE PAGEREGION)
+           (\TEDIT.FORMAT.FOLIO TEXTOBJ IMAGESTREAM FORMATTINGSTATE PAGEREGION)
 
      (* ;; "")
 
@@ -1106,7 +1006,7 @@
          1])
 
 (\TEDIT.FORMAT.TEXT
-  [LAMBDA (TSTREAM IMAGESTREAM CHNO PAGEREGION FORMATTINGSTATE)
+  [LAMBDA (TSTREAM IMAGESTREAM FORMATTINGSTATE PAGEREGION)   (* ; "Edited  9-Dec-2026 09:51 by rmk")
                                                              (* ; "Edited 27-Nov-2026 22:38 by rmk")
                                                              (* ; "Edited 10-Nov-2026 15:19 by rmk")
                                                              (* ; "Edited 22-Oct-2026 08:16 by rmk")
@@ -1129,15 +1029,16 @@
                                                              (* ; 
                                                         "Edited  3-Jul-93 22:14 by sybalskY:MV:ENVOS")
 
-    (* ;; "Note that the headings and specialxy are here recognized and saved in the formattingstate as they are encountered in the line-loop.  But whether and (and for the headings) where they are actual put on the page is dependent on the pageframe specification--they may be recognized and held but never actually displayed.  ")
+    (* ;; "The headings and specialxy are here recognized and saved in the formattingstate as they are encountered in the line-loop.  But whether and (and for the headings) where they are actual put on the page is dependent on the pageframe specification--they may be recognized and held but never actually displayed.  ")
 
-    (* ;; "Note that footnotes are a special complication, can't be simply separated out like the headings and specialxy overlays.")
+    (* ;; "Footnotes are a special complication because they eat up space at the bottom of the page.")
 
-    (* ;; "Also, it matters that lines are measured in the right order, to figure out where they go on the page and how they compete with other lines.  But once formatted, the order of lines in the box's list is immaterial, since each line carries its own display position.")
+    (* ;; "It matters that lines are measured in the right order, to figure out where they go on the page and how they compete with other lines.  But once formatted, the order of lines in the box is immaterial, since each line carries its own display position.")
 
-    (LET* ((TEXTOBJ (FTEXTOBJ TSTREAM))
-           (REGION (SCALEREGION IMAGESTREAM (ffetch (PAGEREGION REGIONSPEC) of PAGEREGION)))
+    (LET* ((REGION (SCALEREGION IMAGESTREAM (fetch (PAGEREGION REGIONSPEC) of PAGEREGION)))
+           (TEXTOBJ (FTEXTOBJ TSTREAM))
            (COLUMNBOTTOM (fetch (REGION BOTTOM) of REGION))
+           (CHNO (GETPFS FORMATTINGSTATE CHNO))
            FIRSTLINE LASTLINE)
           (bind PREVLINE PARALOOKS BREAKAFTERLASTPARA YBOT (TEXTLEN _ (TEXTLEN TEXTOBJ))
              while (ILEQ CHNO TEXTLEN)
@@ -1244,18 +1145,18 @@
           (SETQ CHNO (\TEDIT.FORMAT.FOOTNOTES FIRSTLINE LASTLINE COLUMNBOTTOM TEXTOBJ FORMATTINGSTATE
                             ))
           (SETPFS FORMATTINGSTATE CHNO CHNO)
-          FIRSTLINE])
+          (\TEDIT.HARDCOPY.PRINTBOX FIRSTLINE TSTREAM IMAGESTREAM])
 
 (\TEDIT.FORMAT.BOXLINES
-  [LAMBDA (FIRSTCHNO NEXTCHNO TSTREAM IMAGESTREAM REGION)    (* ; "Edited 18-Nov-2026 22:18 by rmk")
+  [LAMBDA (FIRSTCHNO NEXTCHNO TSTREAM IMAGESTREAM REGION)    (* ; "Edited  9-Dec-2026 16:18 by rmk")
+                                                             (* ; "Edited 18-Nov-2026 22:18 by rmk")
 
     (* ;; "Returns a chain of lines formatted for IMAGESTREAM that run from FIRSTCHNO to (SUB1 NEXTCHNO) in TSTREAM.")
 
     (* ;; "The lines are positioned so that the left corner of the baseline of the first line is located at the left,bottom of the region.  But REGION doesn't enclose the lines, subsequent lines hang below.")
 
-    (* ;; "Presumably \TEDIT.FORMATLINE needs to be given the complete region structure.")
-
     (SETQ REGION (SCALEREGION IMAGESTREAM REGION))
+    (AND NIL (SETQ REGION (SCALEREGION IMAGESTREAM REGION)))
     (bind L FIRSTLINE PREVLINE YBOT (CHNO _ FIRSTCHNO)
           (TEXTOBJ _ (FGETTSTR TSTREAM TEXTOBJ)) while (ILESSP CHNO NEXTCHNO)
        do (SETQ L (\TEDIT.FORMATLINE TSTREAM CHNO (GETLINEDESCRIPTOR TEXTOBJ)
@@ -1278,7 +1179,8 @@
           (SETQ PREVLINE L) finally (RETURN FIRSTLINE])
 
 (\TEDIT.FORMAT.FOLIO
-  [LAMBDA (TEXTOBJ IMAGESTREAM FORMATTINGSTATE PAGEREGION)   (* ; "Edited 21-Nov-2026 11:22 by rmk")
+  [LAMBDA (TEXTOBJ IMAGESTREAM FORMATTINGSTATE PAGEREGION)   (* ; "Edited  9-Dec-2026 16:25 by rmk")
+                                                             (* ; "Edited 21-Nov-2026 11:22 by rmk")
                                                              (* ; "Edited 10-Nov-2026 22:46 by rmk")
                                                              (* ; "Edited 14-Oct-2026 16:04 by rmk")
                                                              (* ; "Edited  7-Jul-2026 16:47 by rmk")
@@ -1296,53 +1198,55 @@
 
     (* ;; "Print a page number (called a %"folio%" in the biz) at the location and with the alignment specified in the REGIONSPEC.")
 
-    (CL:UNLESS (GETTEXTPROP TEXTOBJ 'PAGENOOBJECTS)
-        (LET ((REGION (SCALEREGION IMAGESTREAM (fetch (PAGEREGION REGIONSPEC) of PAGEREGION)))
-              (FOLIOINFO (fetch (PAGEREGION REGIONLOCALINFO) of PAGEREGION))
-              FOLIOSTREAM PAGE# FOLIOFORMAT PRETEXT POSTTEXT INFOLIST)
-             (DECLARE (SPECVARS PAGE#))
-             (CL:UNLESS (AND (GETPFS FORMATTINGSTATE FIRSTPAGE)
-                             (LISTGET FOLIOINFO 'NOFIRSTPAGE))
+    (CL:WHEN [AND (NOT (GETTEXTPROP TEXTOBJ 'PAGENOOBJECTS))
+                  (SETQ PAGEREGION (find SUBREGION in (fetch (PAGEREGION REGIONSUBBOXES) of 
+                                                                                           PAGEREGION
+                                                             )
+                                      suchthat (EQ 'FOLIO (fetch REGIONFILLMETHOD of SUBREGION]
+        (LET* ((LOCALINFO (fetch (PAGEREGION REGIONLOCALINFO) of PAGEREGION))
+               (FORMATINFO (LISTGET LOCALINFO 'FORMATINFO))
+               FOLIOSTREAM PAGE# FOLIOFORMAT PRETEXT POSTTEXT)
+              (CL:UNLESS (AND (GETPFS FORMATTINGSTATE FIRSTPAGE)
+                              (LISTGET LOCALINFO 'NOFIRSTPAGE))
                                                              (* ; 
        "If this isn't the first page, OR we want a page # on the first page, go ahead and format it.")
-                 (SETQ INFOLIST (LISTGET FOLIOINFO 'FORMATINFO))
-                                                             (* ; 
-                                                             "A LIST OF (FORMAT PRETEXT POSTTEXT)")
-                 (SETQ FOLIOFORMAT (CAR INFOLIST))
-                 (SETQ PRETEXT (OR (CADR INFOLIST)
-                                   ""))
-                 (SETQ POSTTEXT (OR (CADDR INFOLIST)
+                  (SETQ FOLIOFORMAT (CAR FORMATINFO))
+                  (SETQ PRETEXT (OR (CADR FORMATINFO)
                                     ""))
-                 [SETQ PAGE# (if (GETPFS FORMATTINGSTATE PAGE#TEXT)
-                                 then (MKSTRING (GETPFS FORMATTINGSTATE PAGE#TEXT))
-                               else (SELECTQ FOLIOFORMAT
-                                        (LOWERROMAN (ROMANNUMERALS (GETTEXTPROP TEXTOBJ 'PAGENUM)))
-                                        (UPPERROMAN (ROMANNUMERALS (GETTEXTPROP TEXTOBJ 'PAGENUM)
-                                                           T))
-                                        (MKSTRING (GETTEXTPROP TEXTOBJ 'PAGENUM]
+                  (SETQ POSTTEXT (OR (CADDR FORMATINFO)
+                                     ""))
+                  [SETQ PAGE# (if (GETPFS FORMATTINGSTATE PAGE#TEXT)
+                                  then (MKSTRING (GETPFS FORMATTINGSTATE PAGE#TEXT))
+                                else (SELECTQ FOLIOFORMAT
+                                         (LOWERROMAN (ROMANNUMERALS (GETTEXTPROP TEXTOBJ 'PAGENUM)))
+                                         (UPPERROMAN (ROMANNUMERALS (GETTEXTPROP TEXTOBJ 'PAGENUM)
+                                                            T))
+                                         (MKSTRING (GETTEXTPROP TEXTOBJ 'PAGENUM]
                                                              (* ; " X position is done by the tab")
-                 [SETQ FOLIOSTREAM (OPENTEXTSTREAM
-                                    NIL NIL `(PARALOOKS [RIGHTMARGINFLOAT
-                                                         T TABS (,(create TAB
-                                                                         TABX _ (LISTGET FOLIOINFO
-                                                                                       'PAGENUMBERX)
-                                                                         TABKIND _
-                                                                         (LISTGET FOLIOINFO
-                                                                                'PQUAD]
-                                                    LOOKS
-                                                    ,(LISTGET FOLIOINFO 'CHARLOOKS]
-                 (TEDIT.INSERT FOLIOSTREAM (CONCAT (CHARACTER (CHARCODE TAB))
-                                                  PRETEXT PAGE# POSTTEXT)
-                        1 NIL T)
-                 (\TEDIT.HARDCOPY.PRINTBOX (\TEDIT.FORMAT.BOXLINES 1 (ADD1 (TEXTLEN (FGETTSTR 
+                  [SETQ FOLIOSTREAM (OPENTEXTSTREAM
+                                     NIL NIL `(PARALOOKS [RIGHTMARGINFLOAT
+                                                          T TABS (,(create TAB
+                                                                          TABX _ (LISTGET
+                                                                                  LOCALINFO
+                                                                                  'PAGENUMBERX)
+                                                                          TABKIND _
+                                                                          (LISTGET LOCALINFO
+                                                                                 'PQUAD]
+                                                     LOOKS
+                                                     ,(LISTGET LOCALINFO 'CHARLOOKS]
+                  (TEDIT.INSERT FOLIOSTREAM (CONCAT (CHARACTER (CHARCODE TAB))
+                                                   PRETEXT PAGE# POSTTEXT)
+                         1 NIL T)
+                  (\TEDIT.HARDCOPY.PRINTBOX (\TEDIT.FORMAT.BOXLINES 1 (ADD1 (TEXTLEN (FGETTSTR 
                                                                                           FOLIOSTREAM
-                                                                                           TEXTOBJ)))
-                                                  FOLIOSTREAM IMAGESTREAM (CREATEREGION
-                                                                           0
-                                                                           (LISTGET FOLIOINFO
-                                                                                  'PAGENUMBERY)
-                                                                           MAX.SMALLP MAX.SMALLP))
-                        FOLIOSTREAM IMAGESTREAM))))])
+                                                                                            TEXTOBJ))
+                                                                            )
+                                                   FOLIOSTREAM IMAGESTREAM (CREATEREGION
+                                                                            0
+                                                                            (LISTGET LOCALINFO
+                                                                                   'PAGENUMBERY)
+                                                                            MAX.SMALLP MAX.SMALLP))
+                         FOLIOSTREAM IMAGESTREAM))))])
 
 (\TEDIT.HARDCOPY.PRINTBOX
   [LAMBDA (LINES TSTREAM IMAGESTREAM)                        (* ; "Edited 20-Nov-2026 09:41 by rmk")
@@ -1387,8 +1291,9 @@
 )
 (DEFINEQ
 
-(\TEDIT.FORMAT.HEADING
-  [LAMBDA (TSTREAM IMAGESTREAM FORMATTINGSTATE PAGEREGION)   (* ; "Edited 19-Nov-2026 00:27 by rmk")
+(\TEDIT.FORMAT.HEADINGS
+  [LAMBDA (TSTREAM IMAGESTREAM FORMATTINGSTATE PAGEREGION)   (* ; "Edited  9-Dec-2026 10:53 by rmk")
+                                                             (* ; "Edited 19-Nov-2026 00:27 by rmk")
                                                              (* ; "Edited 15-Oct-2026 23:54 by rmk")
                                                              (* ; "Edited 27-Jul-2026 17:54 by rmk")
                                                              (* ; "Edited 25-Jul-2026 23:09 by rmk")
@@ -1412,13 +1317,16 @@
 
     (* ;; "A heading is represented by a pair of the character number of its first character and the character number of the character just after its last character.  This formats all of the lines between and positions them relative to the page region's bottom-left. ")
 
-    (LET [(HCHNOS (GETMULTI (GETPFS FORMATTINGSTATE PAGEHEADINGS)
-                         (LISTGET (fetch (PAGEREGION REGIONLOCALINFO) of PAGEREGION)
-                                'HEADINGTYPE]
-         (CL:WHEN HCHNOS
-             (\TEDIT.FORMAT.BOXLINES (CAR HCHNOS)
-                    (CADR HCHNOS)
-                    TSTREAM IMAGESTREAM (fetch (PAGEREGION REGIONSPEC) of PAGEREGION)))])
+    (for SUBREGION HCHNOS in (fetch (PAGEREGION REGIONSUBBOXES) of PAGEREGION)
+       when [AND (EQ 'HEADING (fetch REGIONFILLMETHOD of SUBREGION))
+                 (SETQ HCHNOS (GETMULTI (GETPFS FORMATTINGSTATE PAGEHEADINGS)
+                                     (LISTGET (fetch (PAGEREGION REGIONLOCALINFO) of SUBREGION)
+                                            'HEADINGTYPE]
+       do (\TEDIT.HARDCOPY.PRINTBOX (\TEDIT.FORMAT.BOXLINES (CAR HCHNOS)
+                                           (CADR HCHNOS)
+                                           TSTREAM IMAGESTREAM (fetch (PAGEREGION REGIONSPEC)
+                                                                  of SUBREGION))
+                 TSTREAM IMAGESTREAM])
 
 (\TEDIT.FORMAT.HEADING.NEXTCHNO
   [LAMBDA (CHNO TEXTOBJ FORMATTINGSTATE)                     (* ; "Edited 28-Jul-2026 00:56 by rmk")
@@ -2015,20 +1923,20 @@
                   LINE])
 )
 (DECLARE%: DONTCOPY
-  (FILEMAP (NIL (14229 20032 (\TEDIT.PARSE.PAGEFRAMES 14239 . 18209) (\TEDIT.PUT.PAGEFRAMES 18211 . 
-19035) (\TEDIT.UNPARSE.PAGEFRAMES 19037 . 20030)) (20095 43282 (TEDIT.SINGLE.PAGEFORMAT 20105 . 30455)
- (TEDIT.COMPOUND.PAGEFORMAT 30457 . 31732) (TEDIT.PAGEFORMAT 31734 . 40099) (TEDIT.GET.PAGEFORMAT 
-40101 . 43280)) (43569 52551 (TEDIT.TO.IMAGEFILE 43579 . 52549)) (52699 92374 (\TEDIT.FORMATBOX 52709
- . 62784) (\TEDIT.FORMAT.PAGE 62786 . 73084) (\TEDIT.FORMAT.TEXT 73086 . 83608) (
-\TEDIT.FORMAT.BOXLINES 83610 . 85507) (\TEDIT.FORMAT.FOLIO 85509 . 90928) (\TEDIT.HARDCOPY.PRINTBOX 
-90930 . 92372)) (93331 97657 (\TEDIT.FORMAT.HEADING 93341 . 96358) (\TEDIT.FORMAT.HEADING.NEXTCHNO 
-96360 . 97655)) (97658 106131 (\TEDIT.FORMAT.FOOTNOTES 97668 . 102916) (\TEDIT.FORMAT.FOOTNOTE.LINES 
-102918 . 106129)) (106176 111117 (SCALEPAGEUNITS 106186 . 107327) (SCALEPAGEXUNITS 107329 . 108099) (
-SCALEPAGEYUNITS 108101 . 108872) (\TEDIT.PAPERHEIGHT 108874 . 109809) (\TEDIT.PAPERWIDTH 109811 . 
-111115)) (111533 118107 (TEDIT.PAGENO.PARAGRAPH 111543 . 114547) (ROMANNUMERALS 114549 . 118105)) (
-118146 128543 (TEDIT.PAGENO.CREATE 118156 . 119129) (\TEDIT.PAGENO.OBJINIT 119131 . 120520) (
-\TEDIT.PAGENO.BUTTONEVENTINFN 120522 . 122388) (\TEDIT.PAGENO.IMAGEBOXFN 122390 . 125070) (
-\TEDIT.PAGENO.DISPLAYFN 125072 . 127038) (\TEDIT.PAGENO.WHENINSERTEDFN 127040 . 127296) (
-\TEDIT.PAGENO.WHENDELETEDFN 127298 . 127707) (\TEDIT.PAGENO.GETFN 127709 . 128214) (
-\TEDIT.PAGENO.PUTFN 128216 . 128541)) (128608 131652 (\TEDIT.FORMAT.FOOTNOTE 128618 . 131650)))))
+  (FILEMAP (NIL (14550 20353 (\TEDIT.PARSE.PAGEFRAMES 14560 . 18530) (\TEDIT.PUT.PAGEFRAMES 18532 . 
+19356) (\TEDIT.UNPARSE.PAGEFRAMES 19358 . 20351)) (20416 44106 (TEDIT.SINGLE.PAGEFORMAT 20426 . 30776)
+ (TEDIT.COMPOUND.PAGEFORMAT 30778 . 32053) (TEDIT.PAGEFORMAT 32055 . 40420) (TEDIT.GET.PAGEFORMAT 
+40422 . 44104)) (44393 53653 (TEDIT.TO.IMAGEFILE 44403 . 53651)) (53801 84392 (\TEDIT.FORMAT.PAGE 
+53811 . 64579) (\TEDIT.FORMAT.TEXT 64581 . 75192) (\TEDIT.FORMAT.BOXLINES 75194 . 77165) (
+\TEDIT.FORMAT.FOLIO 77167 . 82946) (\TEDIT.HARDCOPY.PRINTBOX 82948 . 84390)) (85349 90149 (
+\TEDIT.FORMAT.HEADINGS 85359 . 88850) (\TEDIT.FORMAT.HEADING.NEXTCHNO 88852 . 90147)) (90150 98623 (
+\TEDIT.FORMAT.FOOTNOTES 90160 . 95408) (\TEDIT.FORMAT.FOOTNOTE.LINES 95410 . 98621)) (98668 103609 (
+SCALEPAGEUNITS 98678 . 99819) (SCALEPAGEXUNITS 99821 . 100591) (SCALEPAGEYUNITS 100593 . 101364) (
+\TEDIT.PAPERHEIGHT 101366 . 102301) (\TEDIT.PAPERWIDTH 102303 . 103607)) (104025 110599 (
+TEDIT.PAGENO.PARAGRAPH 104035 . 107039) (ROMANNUMERALS 107041 . 110597)) (110638 121035 (
+TEDIT.PAGENO.CREATE 110648 . 111621) (\TEDIT.PAGENO.OBJINIT 111623 . 113012) (
+\TEDIT.PAGENO.BUTTONEVENTINFN 113014 . 114880) (\TEDIT.PAGENO.IMAGEBOXFN 114882 . 117562) (
+\TEDIT.PAGENO.DISPLAYFN 117564 . 119530) (\TEDIT.PAGENO.WHENINSERTEDFN 119532 . 119788) (
+\TEDIT.PAGENO.WHENDELETEDFN 119790 . 120199) (\TEDIT.PAGENO.GETFN 120201 . 120706) (
+\TEDIT.PAGENO.PUTFN 120708 . 121033)) (121100 124144 (\TEDIT.FORMAT.FOOTNOTE 121110 . 124142)))))
 STOP

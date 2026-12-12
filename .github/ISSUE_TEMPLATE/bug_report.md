@@ -29,7 +29,7 @@ If applicable, add screenshots to help explain your problem.
  - Display/window system: [e.g. X11, SDL, VNC, Web browser]
  - Host arch: [e.g. x86_64, arm7l, arm64, SPARC]
  - Maiko version: [e.g. commit ID from `git log | head`]
- - `IL:MAKESYSDATE`: [ date ] or `(il:print-lisp-information)`: copy-paste or screenshot this
+ - `IL:MAKESYSDATE`: [ date ] or `(IL:PRINT-LISP-INFORMATION)`: copy-paste or screenshot this
 
 **Additional context**
 Add any other context about the problem here.

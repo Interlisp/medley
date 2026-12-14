@@ -1,14 +1,13 @@
 (DEFINE-FILE-INFO :PACKAGE "INTERLISP" :READTABLE "INTERLISP" :BASE 10)
 
-(FILECREATED "12-Dec-2026 21:58:03" {MEDLEY}<library>tedit>TEDIT-PAGE.;368 125625 
+(FILECREATED "14-Dec-2026 13:44:05" {MEDLEY}<library>TEDIT>TEDIT-PAGE.;370 125692 
 
       :EDIT-BY rmk
 
       :CHANGES-TO (VARS TEDIT-PAGECOMS)
-                  (FNS \TEDIT.LIST.TO.PAGEFRAME \TEDIT.PUT.PAGEFRAMES \TEDIT.PAGEFRAME.TO.LIST 
-                       \TEDIT.FORMAT.PAGE TEDIT.SINGLE.PAGEFORMAT \TEDIT.FORMAT.TEXT)
+                  (FNS \TEDIT.FORMAT.PAGE \TEDIT.FORMAT.COLUMNS \TEDIT.FORMAT.FOLIO)
 
-      :PREVIOUS-DATE "11-Dec-2026 17:01:56" {MEDLEY}<library>TEDIT>TEDIT-PAGE.;364)
+      :PREVIOUS-DATE "12-Dec-2026 21:58:03" {MEDLEY}<library>TEDIT>TEDIT-PAGE.;368)
 
 
 (PRETTYCOMPRINT TEDIT-PAGECOMS)
@@ -57,8 +56,8 @@
         (COMS 
               (* ;; "Perform page layout, based on a regular expression of typed regions.")
 
-              (FNS \TEDIT.FORMAT.PAGE \TEDIT.FORMAT.TEXT \TEDIT.FORMAT.BOXLINES \TEDIT.FORMAT.FOLIO 
-                   \TEDIT.HARDCOPY.PRINTBOX)
+              (FNS \TEDIT.FORMAT.PAGE \TEDIT.FORMAT.COLUMNS \TEDIT.FORMAT.BOXLINES 
+                   \TEDIT.FORMAT.FOLIO \TEDIT.HARDCOPY.PRINTBOX)
               (DECLARE%: EVAL@COMPILE DONTCOPY (MACROS WIDOWP ORPHANP))
               (FNS \TEDIT.FORMAT.HEADINGS \TEDIT.FORMAT.HEADING.NEXTCHNO)
               (FNS \TEDIT.FORMAT.FOOTNOTES \TEDIT.FORMAT.FOOTNOTE.LINES))
@@ -128,8 +127,7 @@
                                       "T if this is a recto/odd page, NIL if it's a verso/even page.")
                                REQUIREDREGIONTYPE            (* ; "If STATE is SEARCHING, the kind of box we're looking for.  If STATE is :SEARCHING-FOR-EQUIVALENT-PAGE, this is the page count for the matching page.")
                                CHNO                          (* ; "Our position in that stream")
-                               NIL                           (* ; 
-                                                     "Was PRESSREGION: The press code's REGION info.")
+                               FOLIOSTREAM                   (* ; "Cached stream for Folio page numbers, when no pagenumber objects. Was PRESSREGION: The press code's REGION info.")
                                PAGEHEADINGS                  (* ; 
                                        "An alist of current heading charnos, indexed by heading type")
                                PAGEFOOTNOTELINES             (* ; 
@@ -866,7 +864,8 @@
 (DEFINEQ
 
 (\TEDIT.FORMAT.PAGE
-  [LAMBDA (TSTREAM IMAGESTREAM PAGEREGION FORMATTINGSTATE)   (* ; "Edited 12-Dec-2026 21:52 by rmk")
+  [LAMBDA (TSTREAM IMAGESTREAM PAGEREGION FORMATTINGSTATE)   (* ; "Edited 14-Dec-2026 13:43 by rmk")
+                                                             (* ; "Edited 12-Dec-2026 21:52 by rmk")
                                                              (* ; "Edited 11-Dec-2026 11:00 by rmk")
                                                              (* ; "Edited  9-Dec-2026 11:20 by rmk")
                                                              (* ; "Edited 20-Nov-2026 11:51 by rmk")
@@ -964,7 +963,7 @@
 
      (* ;; "Fill up the next page, finding and recording headings, but not applying them")
 
-           (\TEDIT.FORMAT.TEXT TSTREAM IMAGESTREAM FORMATTINGSTATE PAGEREGION)
+           (\TEDIT.FORMAT.COLUMNS TSTREAM IMAGESTREAM FORMATTINGSTATE PAGEREGION)
 
      (* ;; "Format the page headings and number, if any")
 
@@ -1005,7 +1004,7 @@
     (add (GETPFS FORMATTINGSTATE PAGECOUNT)
          1])
 
-(\TEDIT.FORMAT.TEXT
+(\TEDIT.FORMAT.COLUMNS
   [LAMBDA (TSTREAM IMAGESTREAM FORMATTINGSTATE PAGEREGION)   (* ; "Edited 12-Dec-2026 08:38 by rmk")
                                                              (* ; "Edited  9-Dec-2026 09:51 by rmk")
                                                              (* ; "Edited 27-Nov-2026 22:38 by rmk")
@@ -1182,7 +1181,8 @@
           (SETQ PREVLINE L) finally (RETURN FIRSTLINE])
 
 (\TEDIT.FORMAT.FOLIO
-  [LAMBDA (TEXTOBJ IMAGESTREAM FORMATTINGSTATE PAGEREGION)   (* ; "Edited 11-Dec-2026 10:54 by rmk")
+  [LAMBDA (TEXTOBJ IMAGESTREAM FORMATTINGSTATE PAGEREGION)   (* ; "Edited 14-Dec-2026 13:39 by rmk")
+                                                             (* ; "Edited 11-Dec-2026 10:54 by rmk")
                                                              (* ; "Edited  9-Dec-2026 16:25 by rmk")
                                                              (* ; "Edited 21-Nov-2026 11:22 by rmk")
                                                              (* ; "Edited 10-Nov-2026 22:46 by rmk")
@@ -1209,11 +1209,16 @@
                                       suchthat (EQ 'FOLIO (fetch REGIONFILLMETHOD of SUBREGION]
         (LET* ((LOCALINFO (fetch (PAGEREGION REGIONLOCALINFO) of PAGEREGION))
                (FORMATINFO (LISTGET LOCALINFO 'FORMATINFO))
-               FOLIOSTREAM PAGE# FOLIOFORMAT PRETEXT POSTTEXT)
+               FOLIOSTREAM PAGE# FOLIOFORMAT PRETEXT POSTTEXT LEN)
               (CL:UNLESS (AND (GETPFS FORMATTINGSTATE FIRSTPAGE)
                               (LISTGET LOCALINFO 'NOFIRSTPAGE))
                                                              (* ; 
        "If this isn't the first page, OR we want a page # on the first page, go ahead and format it.")
+                  [SETQ FOLIOSTREAM (OR (GETPFS FORMATTINGSTATE FOLIOSTREAM)
+                                        (SETPFS FORMATTINGSTATE FOLIOSTREAM
+                                               (OPENTEXTSTREAM NIL NIL '(PARALOOKS (RIGHTMARGINFLOAT
+                                                                                    T)
+                                                                               HISTORY OFF]
                   (SETQ FOLIOFORMAT (CAR FORMATINFO))
                   (SETQ PRETEXT (OR (CADR FORMATINFO)
                                     ""))
@@ -1226,31 +1231,27 @@
                                          (UPPERROMAN (ROMANNUMERALS (GETTEXTPROP TEXTOBJ 'PAGENUM)
                                                             T))
                                          (MKSTRING (GETTEXTPROP TEXTOBJ 'PAGENUM]
-                                                             (* ; " X position is done by the tab")
-                  [SETQ FOLIOSTREAM (OPENTEXTSTREAM
-                                     NIL NIL `(PARALOOKS [RIGHTMARGINFLOAT
-                                                          T TABS (,(create TAB
-                                                                          TABX _ (LISTGET
-                                                                                  LOCALINFO
-                                                                                  'PAGENUMBERX)
-                                                                          TABKIND _
-                                                                          (LISTGET LOCALINFO
-                                                                                 'PQUAD]
-                                                     LOOKS
-                                                     ,(LISTGET LOCALINFO 'CHARLOOKS]
                   (TEDIT.INSERT FOLIOSTREAM (CONCAT (CHARACTER (CHARCODE TAB))
                                                    PRETEXT PAGE# POSTTEXT)
-                         1 NIL T)
-                  (\TEDIT.HARDCOPY.PRINTBOX (\TEDIT.FORMAT.BOXLINES 1 (ADD1 (TEXTLEN (FGETTSTR 
-                                                                                          FOLIOSTREAM
-                                                                                            TEXTOBJ))
-                                                                            )
+                         1
+                         (LISTGET LOCALINFO 'CHARLOOKS)
+                         T)
+                  (SETQ LEN (TEDIT.NCHARS FOLIOSTREAM))      (* ; " X position is done by the tab")
+                  (TEDIT.PARALOOKS FOLIOSTREAM `[TABS (,(create TAB
+                                                               TABX _ (LISTGET LOCALINFO 
+                                                                             'PAGENUMBERX)
+                                                               TABKIND _ (LISTGET LOCALINFO
+                                                                                'PQUAD]
+                         1 LEN)
+                  (\TEDIT.HARDCOPY.PRINTBOX (\TEDIT.FORMAT.BOXLINES 1 (ADD1 LEN)
                                                    FOLIOSTREAM IMAGESTREAM (CREATEREGION
                                                                             0
                                                                             (LISTGET LOCALINFO
                                                                                    'PAGENUMBERY)
                                                                             MAX.SMALLP MAX.SMALLP))
-                         FOLIOSTREAM IMAGESTREAM FORMATTINGSTATE))))])
+                         FOLIOSTREAM IMAGESTREAM FORMATTINGSTATE)
+                                                             (* ; "Throw this one away:")
+                  (TEDIT.DELETE FOLIOSTREAM 1 LEN))))])
 
 (\TEDIT.HARDCOPY.PRINTBOX
   [LAMBDA (LINES TSTREAM IMAGESTREAM FORMATTINGSTATE)        (* ; "Edited 11-Dec-2026 10:53 by rmk")
@@ -1929,20 +1930,20 @@
                   LINE])
 )
 (DECLARE%: DONTCOPY
-  (FILEMAP (NIL (14727 21099 (\TEDIT.LIST.TO.PAGEFRAME 14737 . 19042) (\TEDIT.PUT.PAGEFRAMES 19044 . 
-19980) (\TEDIT.PAGEFRAME.TO.LIST 19982 . 21097)) (21162 44856 (TEDIT.SINGLE.PAGEFORMAT 21172 . 31526) 
-(TEDIT.COMPOUND.PAGEFORMAT 31528 . 32803) (TEDIT.PAGEFORMAT 32805 . 41170) (TEDIT.GET.PAGEFORMAT 41172
- . 44854)) (45143 54922 (TEDIT.TO.IMAGEFILE 45153 . 54920)) (55070 85721 (\TEDIT.FORMAT.PAGE 55080 . 
-65218) (\TEDIT.FORMAT.TEXT 65220 . 76160) (\TEDIT.FORMAT.BOXLINES 76162 . 78244) (\TEDIT.FORMAT.FOLIO 
-78246 . 84150) (\TEDIT.HARDCOPY.PRINTBOX 84152 . 85719)) (86678 91607 (\TEDIT.FORMAT.HEADINGS 86688 . 
-90308) (\TEDIT.FORMAT.HEADING.NEXTCHNO 90310 . 91605)) (91608 100081 (\TEDIT.FORMAT.FOOTNOTES 91618 . 
-96866) (\TEDIT.FORMAT.FOOTNOTE.LINES 96868 . 100079)) (100126 105067 (SCALEPAGEUNITS 100136 . 101277) 
-(SCALEPAGEXUNITS 101279 . 102049) (SCALEPAGEYUNITS 102051 . 102822) (\TEDIT.PAPERHEIGHT 102824 . 
-103759) (\TEDIT.PAPERWIDTH 103761 . 105065)) (105483 112057 (TEDIT.PAGENO.PARAGRAPH 105493 . 108497) (
-ROMANNUMERALS 108499 . 112055)) (112096 122493 (TEDIT.PAGENO.CREATE 112106 . 113079) (
-\TEDIT.PAGENO.OBJINIT 113081 . 114470) (\TEDIT.PAGENO.BUTTONEVENTINFN 114472 . 116338) (
-\TEDIT.PAGENO.IMAGEBOXFN 116340 . 119020) (\TEDIT.PAGENO.DISPLAYFN 119022 . 120988) (
-\TEDIT.PAGENO.WHENINSERTEDFN 120990 . 121246) (\TEDIT.PAGENO.WHENDELETEDFN 121248 . 121657) (
-\TEDIT.PAGENO.GETFN 121659 . 122164) (\TEDIT.PAGENO.PUTFN 122166 . 122491)) (122558 125602 (
-\TEDIT.FORMAT.FOOTNOTE 122568 . 125600)))))
+  (FILEMAP (NIL (14641 21013 (\TEDIT.LIST.TO.PAGEFRAME 14651 . 18956) (\TEDIT.PUT.PAGEFRAMES 18958 . 
+19894) (\TEDIT.PAGEFRAME.TO.LIST 19896 . 21011)) (21076 44770 (TEDIT.SINGLE.PAGEFORMAT 21086 . 31440) 
+(TEDIT.COMPOUND.PAGEFORMAT 31442 . 32717) (TEDIT.PAGEFORMAT 32719 . 41084) (TEDIT.GET.PAGEFORMAT 41086
+ . 44768)) (45057 54836 (TEDIT.TO.IMAGEFILE 45067 . 54834)) (54984 85788 (\TEDIT.FORMAT.PAGE 54994 . 
+65244) (\TEDIT.FORMAT.COLUMNS 65246 . 76189) (\TEDIT.FORMAT.BOXLINES 76191 . 78273) (
+\TEDIT.FORMAT.FOLIO 78275 . 84217) (\TEDIT.HARDCOPY.PRINTBOX 84219 . 85786)) (86745 91674 (
+\TEDIT.FORMAT.HEADINGS 86755 . 90375) (\TEDIT.FORMAT.HEADING.NEXTCHNO 90377 . 91672)) (91675 100148 (
+\TEDIT.FORMAT.FOOTNOTES 91685 . 96933) (\TEDIT.FORMAT.FOOTNOTE.LINES 96935 . 100146)) (100193 105134 (
+SCALEPAGEUNITS 100203 . 101344) (SCALEPAGEXUNITS 101346 . 102116) (SCALEPAGEYUNITS 102118 . 102889) (
+\TEDIT.PAPERHEIGHT 102891 . 103826) (\TEDIT.PAPERWIDTH 103828 . 105132)) (105550 112124 (
+TEDIT.PAGENO.PARAGRAPH 105560 . 108564) (ROMANNUMERALS 108566 . 112122)) (112163 122560 (
+TEDIT.PAGENO.CREATE 112173 . 113146) (\TEDIT.PAGENO.OBJINIT 113148 . 114537) (
+\TEDIT.PAGENO.BUTTONEVENTINFN 114539 . 116405) (\TEDIT.PAGENO.IMAGEBOXFN 116407 . 119087) (
+\TEDIT.PAGENO.DISPLAYFN 119089 . 121055) (\TEDIT.PAGENO.WHENINSERTEDFN 121057 . 121313) (
+\TEDIT.PAGENO.WHENDELETEDFN 121315 . 121724) (\TEDIT.PAGENO.GETFN 121726 . 122231) (
+\TEDIT.PAGENO.PUTFN 122233 . 122558)) (122625 125669 (\TEDIT.FORMAT.FOOTNOTE 122635 . 125667)))))
 STOP
